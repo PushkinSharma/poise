@@ -18,10 +18,9 @@ build: $(EXECUTABLE)
 $(EXECUTABLE): $(SOURCES) Info.plist
 	mkdir -p "$(MACOS_DIR)" "$(RESOURCES_DIR)" "$(MODULE_CACHE_DIR)"
 	cp Info.plist "$(CONTENTS_DIR)/Info.plist"
-	CLANG_MODULE_CACHE_PATH="$(abspath $(MODULE_CACHE_DIR))" swiftc -O -parse-as-library -target arm64-apple-macosx14.0 \
+	CLANG_MODULE_CACHE_PATH="$(abspath $(MODULE_CACHE_DIR))" swiftc -O -target arm64-apple-macosx14.0 \
 		-framework AppKit \
 		-framework AVFoundation \
-		-framework CoreImage \
 		-framework UserNotifications \
 		-framework Vision \
 		$(SOURCES) \
