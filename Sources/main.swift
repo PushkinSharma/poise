@@ -6,10 +6,16 @@ import Vision
 struct MouthDetectionSnapshot {
     let face: VNFaceObservation?
     let mouthLandmark: VNFaceLandmarkRegion2D?
+    let outerMouthLandmark: VNFaceLandmarkRegion2D?
     let usesInnerLips: Bool
     let score: Double
+    let innerScore: Double?
+    let outerScore: Double?
+    let faceConfidence: Float
     let sensitivity: Double
     let alertDelay: Double
+    let isReliable: Bool
+    let ignoredReason: String?
     let isAboveThreshold: Bool
     let openDuration: TimeInterval
     let wouldAlert: Bool
@@ -153,7 +159,7 @@ final class SettingsViewController: NSViewController {
             sensitivity,
             labeledRow("Alert delay", valueLabel: delayLabel),
             delay,
-            NSTextField(wrappingLabelWithString: "Frames stay on your Mac. The app samples the camera a few times per second and only sends an alert after sustained mouth opening.")
+            NSTextField(wrappingLabelWithString: "Lower sensitivity catches smaller mouth openings. Readings are ignored when inner/outer lips disagree, which often happens if a hand blocks the camera.")
         ])
         stack.orientation = .vertical
         stack.spacing = 12
@@ -196,7 +202,8 @@ final class SettingsViewController: NSViewController {
 
 final class PreviewOverlayView: NSView {
     private let faceLayer = CAShapeLayer()
-    private let mouthLayer = CAShapeLayer()
+    private let innerMouthLayer = CAShapeLayer()
+    private let outerMouthLayer = CAShapeLayer()
     private let measureLayer = CAShapeLayer()
 
     override var isFlipped: Bool { true }
@@ -208,15 +215,19 @@ final class PreviewOverlayView: NSView {
 
         faceLayer.fillColor = nil
         faceLayer.lineWidth = 1.5
-        mouthLayer.fillColor = nil
-        mouthLayer.lineWidth = 2
+        innerMouthLayer.fillColor = nil
+        innerMouthLayer.lineWidth = 2
+        outerMouthLayer.fillColor = nil
+        outerMouthLayer.lineWidth = 1.5
+        outerMouthLayer.strokeColor = NSColor.systemCyan.cgColor
         measureLayer.fillColor = nil
         measureLayer.lineWidth = 1.5
         measureLayer.lineDashPattern = [6, 4]
         measureLayer.strokeColor = NSColor.systemYellow.cgColor
 
         layer?.addSublayer(faceLayer)
-        layer?.addSublayer(mouthLayer)
+        layer?.addSublayer(outerMouthLayer)
+        layer?.addSublayer(innerMouthLayer)
         layer?.addSublayer(measureLayer)
     }
 
@@ -226,22 +237,27 @@ final class PreviewOverlayView: NSView {
 
     func update(snapshot: MouthDetectionSnapshot?, imageRect: NSRect) {
         faceLayer.path = nil
-        mouthLayer.path = nil
+        innerMouthLayer.path = nil
+        outerMouthLayer.path = nil
         measureLayer.path = nil
         faceLayer.frame = bounds
-        mouthLayer.frame = bounds
+        innerMouthLayer.frame = bounds
+        outerMouthLayer.frame = bounds
         measureLayer.frame = bounds
 
         guard let snapshot, let face = snapshot.face, imageRect.width > 0, imageRect.height > 0 else { return }
 
-        let strokeColor = snapshot.isAboveThreshold ? NSColor.systemRed : NSColor.systemGreen
-        faceLayer.strokeColor = strokeColor.cgColor
-        mouthLayer.strokeColor = strokeColor.withAlphaComponent(0.9).cgColor
-
+        let countingColor = snapshot.isAboveThreshold ? NSColor.systemRed : NSColor.systemGreen
+        faceLayer.strokeColor = (snapshot.isReliable ? countingColor : NSColor.systemOrange).cgColor
         faceLayer.path = boundingBoxPath(for: face.boundingBox, in: imageRect).cgPath
 
-        if let mouth = snapshot.mouthLandmark {
-            mouthLayer.path = landmarkPath(for: mouth, faceBox: face.boundingBox, in: imageRect).cgPath
+        if let outer = snapshot.outerMouthLandmark {
+            outerMouthLayer.path = landmarkPath(for: outer, faceBox: face.boundingBox, in: imageRect).cgPath
+        }
+
+        if let inner = snapshot.mouthLandmark {
+            innerMouthLayer.strokeColor = countingColor.withAlphaComponent(0.95).cgColor
+            innerMouthLayer.path = landmarkPath(for: inner, faceBox: face.boundingBox, in: imageRect).cgPath
             if let measureRect = snapshot.measureRect {
                 measureLayer.path = measureRectPath(for: measureRect, in: imageRect).cgPath
             }
@@ -416,12 +432,20 @@ final class PreviewView: NSView {
             return
         }
 
-        let status = snapshot.wouldAlert ? "WOULD ALERT" : (snapshot.isAboveThreshold ? "OPEN (counting)" : "CLOSED")
-        let lips = snapshot.usesInnerLips ? "inner lips" : "outer lips"
-        scoreLabel.stringValue = "Score: \(String(format: "%.3f", snapshot.score))  ·  Threshold: \(String(format: "%.3f", snapshot.sensitivity))"
-        statusLabel.stringValue = "Status: \(status)  ·  Open for: \(String(format: "%.1f", snapshot.openDuration))s / \(String(format: "%.1f", snapshot.alertDelay))s"
-        detailLabel.stringValue = "Measuring \(lips) height ÷ width (yellow dashed box)"
-        statusLabel.textColor = snapshot.isAboveThreshold ? .systemRed : .white
+        let innerText = snapshot.innerScore.map { String(format: "%.3f", $0) } ?? "—"
+        let outerText = snapshot.outerScore.map { String(format: "%.3f", $0) } ?? "—"
+        scoreLabel.stringValue = "Inner: \(innerText)  ·  Outer: \(outerText)  ·  Threshold: \(String(format: "%.3f", snapshot.sensitivity))"
+
+        if !snapshot.isReliable {
+            statusLabel.stringValue = "Status: IGNORED  ·  Face confidence: \(String(format: "%.2f", snapshot.faceConfidence))"
+            statusLabel.textColor = .systemOrange
+            detailLabel.stringValue = snapshot.ignoredReason ?? "Reading treated as unreliable"
+        } else {
+            let status = snapshot.wouldAlert ? "WOULD ALERT" : (snapshot.isAboveThreshold ? "OPEN (counting)" : "CLOSED")
+            statusLabel.stringValue = "Status: \(status)  ·  Open for: \(String(format: "%.1f", snapshot.openDuration))s / \(String(format: "%.1f", snapshot.alertDelay))s"
+            statusLabel.textColor = snapshot.isAboveThreshold ? .systemRed : .white
+            detailLabel.stringValue = "Cyan = outer lips, green/red = inner lips, yellow box = height ÷ width"
+        }
     }
 }
 
@@ -448,7 +472,7 @@ final class PreviewViewController: NSViewController {
 
         previewView.translatesAutoresizingMaskIntoConstraints = false
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
-        hintLabel.stringValue = "Green = below threshold (ignored). Red = above threshold (timer running). Yellow dashed box = height ÷ width measurement. Adjust sliders in Settings while watching the score."
+        hintLabel.stringValue = "Test scenarios: closed mouth, slightly open, talking, hand near mouth. Orange = ignored (won't alert). Red inner lips = counting toward alert. If hand-over-mouth turns orange, the guard is working."
         hintLabel.textColor = .secondaryLabelColor
         hintLabel.font = .systemFont(ofSize: 11)
 
@@ -602,27 +626,22 @@ final class MouthMonitor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
         let face = (request.results as? [VNFaceObservation])?.first
         let innerLips = face?.landmarks?.innerLips
         let outerLips = face?.landmarks?.outerLips
-        let mouth = innerLips ?? outerLips
 
-        guard let face, let mouth else {
+        guard let face, let evaluation = evaluateMouth(face: face, innerLips: innerLips, outerLips: outerLips) else {
             mouthOpenedAt = nil
             publishPreview(
                 face: face,
-                mouth: mouth,
-                usesInnerLips: innerLips != nil,
-                score: 0,
+                evaluation: nil,
                 openDuration: 0,
                 wouldAlert: false
             )
             return
         }
 
-        let score = mouthOpenScore(from: mouth)
-        let isAboveThreshold = score >= sensitivity
         var openDuration: TimeInterval = 0
         var wouldAlert = false
 
-        if isAboveThreshold {
+        if evaluation.isAboveThreshold {
             if mouthOpenedAt == nil {
                 mouthOpenedAt = date
             }
@@ -640,37 +659,112 @@ final class MouthMonitor: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate
 
         publishPreview(
             face: face,
-            mouth: mouth,
-            usesInnerLips: innerLips != nil,
-            score: score,
+            evaluation: evaluation,
             openDuration: openDuration,
             wouldAlert: wouldAlert
         )
     }
 
+    private struct MouthEvaluation {
+        let score: Double
+        let innerScore: Double?
+        let outerScore: Double?
+        let mouth: VNFaceLandmarkRegion2D
+        let outerMouth: VNFaceLandmarkRegion2D?
+        let usesInnerLips: Bool
+        let measureRect: CGRect?
+        let faceConfidence: Float
+        let isReliable: Bool
+        let ignoredReason: String?
+        let isAboveThreshold: Bool
+    }
+
+    private func evaluateMouth(
+        face: VNFaceObservation,
+        innerLips: VNFaceLandmarkRegion2D?,
+        outerLips: VNFaceLandmarkRegion2D?
+    ) -> MouthEvaluation? {
+        guard let mouth = innerLips ?? outerLips else { return nil }
+
+        let innerScore = innerLips.map { mouthOpenScore(from: $0) }
+        let outerScore = outerLips.map { mouthOpenScore(from: $0) }
+        let score = innerScore ?? outerScore ?? 0
+        var ignoredReason: String?
+
+        if face.confidence < 0.65 {
+            ignoredReason = "Low face confidence — face may be partially blocked"
+        } else if let innerScore, let outerScore {
+            if abs(innerScore - outerScore) > 0.12 {
+                ignoredReason = "Inner/outer lips disagree — common with hand or object near mouth"
+            } else if innerScore >= sensitivity && outerScore < sensitivity * 0.8 {
+                ignoredReason = "Inner lips look open but outer lips look closed — likely landmark error"
+            }
+        }
+
+        let isReliable = ignoredReason == nil
+        return MouthEvaluation(
+            score: score,
+            innerScore: innerScore,
+            outerScore: outerScore,
+            mouth: mouth,
+            outerMouth: outerLips,
+            usesInnerLips: innerLips != nil,
+            measureRect: mouthMeasureRect(for: mouth, face: face),
+            faceConfidence: face.confidence,
+            isReliable: isReliable,
+            ignoredReason: ignoredReason,
+            isAboveThreshold: isReliable && score >= sensitivity
+        )
+    }
+
     private func publishPreview(
         face: VNFaceObservation?,
-        mouth: VNFaceLandmarkRegion2D?,
-        usesInnerLips: Bool,
-        score: Double,
+        evaluation: MouthEvaluation?,
         openDuration: TimeInterval,
         wouldAlert: Bool
     ) {
         guard previewEnabled, let onPreviewUpdate else { return }
 
-        let measureRect = mouth.flatMap { mouthMeasureRect(for: $0, face: face) }
-        let snapshot = MouthDetectionSnapshot(
-            face: face,
-            mouthLandmark: mouth,
-            usesInnerLips: usesInnerLips,
-            score: score,
-            sensitivity: sensitivity,
-            alertDelay: alertDelay,
-            isAboveThreshold: score >= sensitivity,
-            openDuration: openDuration,
-            wouldAlert: wouldAlert,
-            measureRect: measureRect
-        )
+        let snapshot: MouthDetectionSnapshot
+        if let face, let evaluation {
+            snapshot = MouthDetectionSnapshot(
+                face: face,
+                mouthLandmark: evaluation.mouth,
+                outerMouthLandmark: evaluation.outerMouth,
+                usesInnerLips: evaluation.usesInnerLips,
+                score: evaluation.score,
+                innerScore: evaluation.innerScore,
+                outerScore: evaluation.outerScore,
+                faceConfidence: evaluation.faceConfidence,
+                sensitivity: sensitivity,
+                alertDelay: alertDelay,
+                isReliable: evaluation.isReliable,
+                ignoredReason: evaluation.ignoredReason,
+                isAboveThreshold: evaluation.isAboveThreshold,
+                openDuration: openDuration,
+                wouldAlert: wouldAlert,
+                measureRect: evaluation.measureRect
+            )
+        } else {
+            snapshot = MouthDetectionSnapshot(
+                face: face,
+                mouthLandmark: nil,
+                outerMouthLandmark: nil,
+                usesInnerLips: false,
+                score: 0,
+                innerScore: nil,
+                outerScore: nil,
+                faceConfidence: face?.confidence ?? 0,
+                sensitivity: sensitivity,
+                alertDelay: alertDelay,
+                isReliable: false,
+                ignoredReason: face == nil ? "No face detected" : "No mouth landmarks detected",
+                isAboveThreshold: false,
+                openDuration: openDuration,
+                wouldAlert: false,
+                measureRect: nil
+            )
+        }
 
         DispatchQueue.main.async {
             onPreviewUpdate(snapshot)
