@@ -1,91 +1,78 @@
 # Habit Monitor
 
-A personal macOS menu bar app that watches the camera locally and nudges you when habits slip — mouth open, forward head / slouching, tensed or uneven shoulders, and rounded shoulders.
+A macOS menu bar app that watches your posture through the camera and nudges you when a bad habit sets in: slouching, head forward, mouth open, uneven or tense shoulders.
 
-Everything runs on-device. Frames are not saved, uploaded, or sent anywhere.
+Everything runs on this Mac. Frames are analyzed in memory and never sent anywhere. The only pictures saved are the posture photos described below, which you can turn off.
 
-## Build
+## Install
 
-Requires Apple's command line developer tools (`swift --version` should work).
-
-```sh
-make build
-```
-
-The app bundle is created at:
-
-```text
-/private/tmp/FaceMonitorBuild/FaceMonitor.app
-```
-
-The build output lives outside this workspace because macOS File Provider can attach metadata to `.app` bundles here, which breaks strict code-signature verification.
-
-## Run
-
-```sh
-make run
-```
-
-macOS will ask for camera permission the first time. Notifications may also ask for permission.
-
-## Install for daily use
+Requires Apple's command line developer tools and an Apple silicon Mac on macOS 14 or later.
 
 ```sh
 make install
 open ~/Applications/FaceMonitor.app
 ```
 
-To start it automatically, open **System Settings > General > Login Items** and add `~/Applications/FaceMonitor.app`.
+Allow the camera and notifications, then click **Calibrate** and sit the way you want to sit for about 8 seconds. Turn on **Open at login** in Settings.
 
-## First-time posture setup
+If you also use a second screen, such as a laptop below a monitor, look at it and click **Add Second Screen**. Looking down then isn't mistaken for slouching, and hunching over the laptop is still caught. The app picks the right screen from the direction of your head.
 
-1. Open **Detection Preview…** from the menu bar.
-2. Sit far enough back that **both shoulders** are visible (mint skeleton overlay).
-3. Sit tall with relaxed shoulders, then click **Calibrate Posture**.
-4. After ~2 seconds you’ll get a “Posture calibrated” notification.
+Mouth alerts work straight away. Posture alerts need the calibration, which is stored per camera and picture size. Recalibrate when you change your chair, desk or laptop position.
 
-Without calibration, posture scores still show in the preview, but alerts stay off.
+## What it looks for
 
-Recalibrate whenever you change chair height, laptop angle, or camera position.
+| Habit | Signal compared with your calibration | Default delay |
+|---|---|---|
+| Slouching | Eyes sank by about 4 cm or more | 20 s |
+| Head forward | Face moved about 8 cm or more towards the screen, more if the shoulders came along | 20 s |
+| Mouth open | Steady gap between the inner lips | 10 s |
+| Uneven or tense shoulders | Shoulder line or head tilted, or shoulders closer to the eyes while the head stays put | 30 s |
 
-## Menu bar
+Distances use the gap between your pupils as a ruler, so they are approximate. Shoulders may be out of frame: slouching, head forward and mouth open still work.
 
-- **Start / Stop Monitoring** — shared camera for mouth + posture
-- **Mouth: On/Off** / **Posture: On/Off** — independent toggles
-- **Calibrate Posture…**
-- **Settings…** — sensitivity and alert delays per habit
-- **Detection Preview…** — live overlays and scores
-- **Test Notification**
+## What it ignores
 
-Status text examples: `Habits: Mouth+Posture`, `Habits: Posture?` (running but not calibrated), `Habits: Off`.
+- Looking away from your calibrated screens, or down at a desk or phone
+- Talking, yawning, smiling, and hands near the mouth
+- Reclining, or pulling your chair in a little
+- Small screen tilts, cancelled out with the MacBook's lid angle sensor. After a tilt of more than 8° it asks you to recalibrate.
+- Any time the microphone is in use, which usually means a call (optional)
+- Time when the screen is locked or asleep. The camera turns off too.
 
-## What gets detected
+One episode gives one alert, then a reminder after 3 minutes and another after 10 more. Then it stays silent until you sit well again.
 
-| Habit | Signal | Notes |
-|-------|--------|--------|
-| Mouth open | Inner/outer lip aspect ratio | Same conservative guards as before |
-| Forward head / slouch | Nose vs shoulder midline + optional face pitch | Best “slouch” proxy from a laptop cam |
-| Raised / tensed shoulders | Shoulder height vs neck, vs baseline | Drop shoulders away from ears |
-| Uneven shoulders | Left/right shoulder height difference | |
-| Rounded shoulders | Shoulder span narrower than baseline | Weaker from a front camera |
+## Teach it your postures
 
-Alerts fire only after the issue stays above threshold for the configured delay (defaults: mouth 3s, posture 8s), with cooldowns so you aren’t spammed.
+**My Postures** in the menu collects small photos of how you sit, with the app's opinion. Mark each **Good** or **Bad**, and your answer overrules the measurements whenever you sit like that again.
 
-## Tune
+- **Capture Posture** takes a photo after 5 seconds, so you can get into position.
+- Postures you return to at least four times, at least a minute apart, are photographed automatically. Turn this off in the same window.
 
-- **Mouth sensitivity** — lower catches smaller openings
-- **Posture sensitivity** — higher = stricter vs your calibrated baseline
-- **Alert delays** — how long a bad habit must persist before notifying
+Photos are kept in `~/Library/Application Support/FaceMonitor/Postures` until you delete them. Examples are stored relative to your calibration, so they survive recalibrating.
 
-Use the preview window while tuning: orange = ignored (won’t alert), red = counting toward an alert.
+## Battery
 
-## Tips for better posture detection
+The camera switches on for about 2 seconds every 30 seconds, so its green light blinks. It stays on longer only while something looks wrong, and stays off during calls. Between checks the app does nothing. Expect a posture alert roughly 20 to 50 seconds after you start slouching, and brief lapses between checks to go unnoticed.
 
-- Sit so shoulders are fully in frame (not cropped at the bottom).
-- Avoid strong backlight and hoodies that hide shoulder shape.
-- Brief reaches for the mouse/keyboard are filtered by the delay — sustained slouch is what alerts.
-- Side-view “spine curve” isn’t available from a front laptop camera; forward head + shoulders are the reliable proxies.
+Settings has other intervals, including always on. Live View and calibration keep the camera on while open.
 
-## Notes
+## When an alert is wrong
 
-Detection is intentionally conservative. Brief speech, yawns, and quick posture shifts should rarely notify.
+Click **False Alarm** on the notification. That makes that one habit 20% more tolerant, up to double. Settings shows how far each habit has been loosened and lets you reset it. If a habit is wrong all the time, recalibrate first.
+
+**Live View** in the menu shows the camera picture with everything being tracked: face, eyes, lips, shoulders, hands and any other joints in view. Whatever is flagged turns orange with a label. Dashed lines mark your calibrated eye and shoulder height. Beside it are the scores against their thresholds, why something isn't being counted, and a log of past alerts with times.
+
+## Development
+
+```sh
+make test    # simulated scenarios, no camera needed
+make run     # build and open without installing
+/private/tmp/FaceMonitorBuild/FaceMonitor.app/Contents/MacOS/FaceMonitor --analyze good.jpg bad.jpg
+```
+
+`--analyze` scores photos against the first one.
+
+- `Sources/Core` decides when to alert. It has no camera, clock or UI, so `Tests` can replay hours of posture in moments. Tolerances are constants at the top of `PostureScorer` and `MouthScorer`.
+- `Sources/App` holds the camera, Vision, notifications and UI.
+
+Builds go to `/private/tmp/FaceMonitorBuild` because File Provider attaches metadata to app bundles in this folder, which breaks code signing. The signature is pinned to the bundle ID so the camera permission survives rebuilds. The trade-off is that another locally signed app claiming the same ID would inherit that permission.
