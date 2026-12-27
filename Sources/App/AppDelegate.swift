@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private var liveWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var posturesWindow: NSWindow?
+    private var trendWindow: NSWindow?
     private var subscription: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -89,10 +90,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         add("Live View…", #selector(showLive), to: menu)
         let unanswered = monitor.postures.unanswered.count
         add(unanswered > 0 ? "My Postures (\(unanswered) to Review)…" : "My Postures…", #selector(showPostures), to: menu)
+        add("Mouth Trend…", #selector(showTrend), to: menu)
         add(monitor.isCalibrated ? "Recalibrate…" : "Calibrate…", #selector(recalibrate), to: menu)
         add("Settings…", #selector(showSettings), key: ",", to: menu)
         menu.addItem(.separator())
-        add("Quit Habit Monitor", #selector(quit), key: "q", to: menu)
+        add("Quit Poise", #selector(quit), key: "q", to: menu)
     }
 
     @discardableResult
@@ -129,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // MARK: - Windows
 
     @objc private func showLive() {
-        let window = liveWindow ?? makeWindow("Habit Monitor", LiveView(monitor: monitor))
+        let window = liveWindow ?? makeWindow("Poise", LiveView(monitor: monitor))
         liveWindow = window
         monitor.setLiveViewOpen(true)
         present(window)
@@ -142,8 +144,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         present(window)
     }
 
+    @objc private func showTrend() {
+        let window = trendWindow ?? makeWindow("Mouth Trend", MouthTrendView(log: monitor.mouthLog))
+        trendWindow = window
+        present(window)
+    }
+
     @objc private func showSettings() {
-        let window = settingsWindow ?? makeWindow("Habit Monitor Settings", SettingsView(monitor: monitor))
+        let window = settingsWindow ?? makeWindow("Poise Settings", SettingsView(monitor: monitor))
         settingsWindow = window
         present(window)
     }
@@ -172,6 +180,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             monitor.cancelCalibration()
         }
         if window === settingsWindow { settingsWindow = nil }
+        if window === trendWindow { trendWindow = nil }
         if window === posturesWindow {
             posturesWindow = nil
             monitor.cancelCapture()

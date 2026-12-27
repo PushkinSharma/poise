@@ -1,7 +1,7 @@
 import AppKit
 import Vision
 
-/// `FaceMonitor --analyze a.jpg b.jpg` scores photos against the first one, for tuning without a camera.
+/// `Poise --analyze a.jpg b.jpg` scores photos against the first one, for tuning without a camera.
 enum AnalyzeCommand {
     static func run(_ paths: [String]) {
         let analyzer = FrameAnalyzer()

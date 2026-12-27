@@ -44,6 +44,7 @@ final class Monitor: ObservableObject {
     @Published private(set) var source: Camera.Source?
     let history = FlagHistory()
     let postures = PostureStore()
+    let mouthLog = MouthLog()
     @Published var notificationsAllowed = true
 
     let camera = Camera()
@@ -313,6 +314,7 @@ final class Monitor: ObservableObject {
     private var calibrator: Calibrator?
     private var shouldCalibrate = false
     private var collector = PostureCollector()
+    private var mouthSampler = MouthSampler()
     private var collectsPostures = false
     private var captureWindow: ClosedRange<TimeInterval>?
     private var quietDuringCalls = true
@@ -366,7 +368,18 @@ final class Monitor: ObservableObject {
         DispatchQueue.main.async { self.receive(output, overlay, size, progress) }
         if progress == nil { photographIfNeeded(output, buffer, now) }
 
+        // Nothing is counted during calls or calibration, so those say nothing about the habit.
+        let delay = engine.config.habits[.mouthOpen]?.delay ?? 0
+        if quietReason == nil {
+            record(mouthSampler.observe(output.statuses[.mouthOpen], delay: delay, now: now))
+        }
+
         if !output.needsCloserLook { endCheck(sawFace: checkSawFace) }
+    }
+
+    private func record(_ mouthWasOpen: Bool?) {
+        guard let mouthWasOpen else { return }
+        DispatchQueue.main.async { self.mouthLog.add(isOpen: mouthWasOpen) }
     }
 
     private func photographIfNeeded(_ output: EngineOutput, _ buffer: CVPixelBuffer, _ now: TimeInterval) {
@@ -398,6 +411,7 @@ final class Monitor: ObservableObject {
     private func endCheck(sawFace: Bool) {
         guard !staysOn, !shouldCalibrate, checkFrames >= Self.framesPerCheck else { return }
         camera.stop()
+        record(mouthSampler.finish())
         DispatchQueue.main.async { self.rest(sawFace: sawFace) }
     }
 

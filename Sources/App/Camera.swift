@@ -19,7 +19,7 @@ final class Camera: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     }
 
     let session = AVCaptureSession()
-    let queue = DispatchQueue(label: "local.pushkin.FaceMonitor.camera", qos: .utility)
+    let queue = DispatchQueue(label: "local.pushkin.Poise.camera", qos: .utility)
     /// Called on `queue`.
     var onFrame: ((CVPixelBuffer) -> Void)?
 

@@ -6,24 +6,24 @@
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleExecutable</key>
-  <string>FaceMonitor</string>
+  <string>Poise</string>
   <key>CFBundleIdentifier</key>
   <string>local.pushkin.FaceMonitor</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Habit Monitor</string>
+  <string>Poise</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>1.1.0</string>
   <key>CFBundleVersion</key>
-  <string>3</string>
+  <string>4</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSCameraUsageDescription</key>
-  <string>Habit Monitor uses the camera locally to detect mouth-open and posture habits. Video frames are not saved or sent anywhere.</string>
+  <string>Poise watches your posture and mouth through the camera. Everything stays on this Mac.</string>
 </dict>
 </plist>

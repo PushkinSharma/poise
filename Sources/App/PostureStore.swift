@@ -11,7 +11,7 @@ final class PostureStore: ObservableObject {
 
     var unanswered: [PostureExample] { examples.filter { $0.verdict == nil } }
 
-    init(folder: URL = .applicationSupportDirectory.appendingPathComponent("FaceMonitor/Postures")) {
+    init(folder: URL = .applicationSupportDirectory.appendingPathComponent("Poise/Postures")) {
         self.folder = folder
         if let data = try? Data(contentsOf: index) {
             examples = (try? JSONDecoder().decode([PostureExample].self, from: data)) ?? []

@@ -269,6 +269,31 @@ do {
 do { let s = Session(); _ = checkIns(s, 120, gaping); check(s.habits == [.mouthOpen], "mouth open is caught") }
 do { let s = Session(); s.hold(5, slouched, quiet: "On a call"); check(!s.last.needsCloserLook, "camera can rest during calls") }
 
+print("Mouth trend")
+do {
+    func sample(_ pose: Features, _ seconds: Double, vary: ((inout Features, Double) -> Void)? = nil) -> Bool? {
+        let s = Session(); var sampler = MouthSampler(); let start = s.now
+        while s.now - start < seconds {
+            let at = s.now - start
+            s.hold(0.25, pose) { f, _ in vary?(&f, at) }
+            if let done = sampler.observe(s.last.statuses[.mouthOpen], delay: 10, now: s.now) { return done }
+        }
+        return sampler.finish()
+    }
+    check(sample(upright, 2) == false, "closed mouth counts as closed")
+    check(sample(gaping, 14) == true, "resting open mouth counts as open")
+    check(sample(upright, 29, vary: { f, t in f.lipGap = 0.09 + 0.08 * sin(t * 9) }) == false, "talking counts as closed")
+    check(sample(edited { $0.yaw = 60 }, 2) == nil, "a hidden mouth is not counted")
+
+    var calendar = Calendar(identifier: .gregorian); calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+    let today = Date(timeIntervalSince1970: 1_798_000_000), lastWeek = today.addingTimeInterval(-8 * 86400)
+    var trend = MouthTrend()
+    for i in 0..<100 { trend.add(isOpen: i % 5 == 0, on: today, calendar: calendar); trend.add(isOpen: i % 2 == 0, on: lastWeek, calendar: calendar) }
+    check(trend.share(days: 7, endingOn: today, calendar: calendar) == 0.2, "this week is averaged on its own")
+    check(trend.share(days: 7, endingOn: lastWeek, calendar: calendar) == 0.5, "so is the week before")
+    check(trend.share(days: 7, endingOn: today.addingTimeInterval(-30 * 86400), calendar: calendar) == nil, "no claim without data")
+}
+
 print("Calibration")
 func calibrate(_ pose: Features) -> Calibrator.Progress {
     var calibrator = Calibrator(now: 0)

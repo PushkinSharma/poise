@@ -1,4 +1,4 @@
-# Habit Monitor
+# Poise
 
 A macOS menu bar app that watches your posture through the camera and nudges you when a bad habit sets in: slouching, head forward, mouth open, uneven or tense shoulders.
 
@@ -10,7 +10,7 @@ Requires Apple's command line developer tools and an Apple silicon Mac on macOS 
 
 ```sh
 make install
-open ~/Applications/FaceMonitor.app
+open ~/Applications/Poise.app
 ```
 
 Allow the camera and notifications, then click **Calibrate** and sit the way you want to sit for about 8 seconds. Turn on **Open at login** in Settings.
@@ -48,7 +48,11 @@ One episode gives one alert, then a reminder after 3 minutes and another after 1
 - **Capture Posture** takes a photo after 5 seconds, so you can get into position.
 - Postures you return to at least four times, at least a minute apart, are photographed automatically. Turn this off in the same window.
 
-Photos are kept in `~/Library/Application Support/FaceMonitor/Postures` until you delete them. Examples are stored relative to your calibration, so they survive recalibrating.
+Photos are kept in `~/Library/Application Support/Poise/Postures` until you delete them. Examples are stored relative to your calibration, so they survive recalibrating.
+
+## Mouth trend
+
+**Mouth Trend** in the menu shows how often your mouth rested open, per day for the last 30 days, and how the last 7 days compare with the 7 before. Each camera check counts once. It covers time at your desk, not sleep, and it sees an open mouth, not how you breathe.
 
 ## Battery
 
@@ -67,7 +71,7 @@ Click **False Alarm** on the notification. That makes that one habit 20% more to
 ```sh
 make test    # simulated scenarios, no camera needed
 make run     # build and open without installing
-/private/tmp/FaceMonitorBuild/FaceMonitor.app/Contents/MacOS/FaceMonitor --analyze good.jpg bad.jpg
+/private/tmp/PoiseBuild/Poise.app/Contents/MacOS/Poise --analyze good.jpg bad.jpg
 ```
 
 `--analyze` scores photos against the first one.
@@ -75,4 +79,4 @@ make run     # build and open without installing
 - `Sources/Core` decides when to alert. It has no camera, clock or UI, so `Tests` can replay hours of posture in moments. Tolerances are constants at the top of `PostureScorer` and `MouthScorer`.
 - `Sources/App` holds the camera, Vision, notifications and UI.
 
-Builds go to `/private/tmp/FaceMonitorBuild` because File Provider attaches metadata to app bundles in this folder, which breaks code signing. The signature is pinned to the bundle ID so the camera permission survives rebuilds. The trade-off is that another locally signed app claiming the same ID would inherit that permission.
+Builds go to `/private/tmp/PoiseBuild` because File Provider attaches metadata to app bundles in this folder, which breaks code signing. The signature is pinned to the bundle ID so the camera permission survives rebuilds. The trade-off is that another locally signed app claiming the same ID would inherit that permission.
