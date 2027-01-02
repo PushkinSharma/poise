@@ -8,6 +8,7 @@ struct EngineConfig {
     var baselines: [Baseline] = []
     /// Postures the user has judged.
     var examples: [PostureExample] = []
+    var standUp = StandUpSettings()
 }
 
 struct HabitStatus: Equatable {
@@ -21,10 +22,13 @@ enum EngineEvent: Equatable {
     case alert(Habit, detail: String?, suggestRecalibration: Bool)
     case recovered(Habit)
     case screenMoved
+    case standUpReminder(minutes: Int, suggestion: String)
+    case standUpCleared
 }
 
 struct EngineOutput {
     var statuses: [Habit: HabitStatus] = [:]
+    var standUp: StandUpStatus?
     var events: [EngineEvent] = []
     var features: Features?
     /// Which of the calibrated screens the head is pointing at.
@@ -51,6 +55,7 @@ struct HabitEngine {
     private var recent: [Features] = []
     private var mouth = MouthScorer()
     private var trackers: [Habit: HabitTracker] = [:]
+    private var standUp = StandUpTimer()
     private var lastAlertAt = -TimeInterval.infinity
     private var lastFrameAt = -TimeInterval.infinity
     private var screenMovedSince: TimeInterval?
@@ -116,7 +121,30 @@ struct HabitEngine {
             if screenMovedNeedsReport(lidAngle, now) { output.events.append(.screenMoved) }
             output.needsCloserLook = trackers.values.contains(where: \.needsCloserLook)
         }
+        let isFacePresent: Bool
+        if case .face = frame { isFacePresent = true } else { isFacePresent = false }
+        let standUpResult = standUp.update(
+            isFacePresent: isFacePresent, quietReason: quietReason, settings: config.standUp, now: now
+        )
+        output.standUp = standUpResult.status
+        if let standUpEvent = standUpResult.event { output.events.append(standUpEvent) }
         return output
+    }
+
+    mutating func acknowledgeStandUpBreak() {
+        standUp.acknowledgeBreak()
+    }
+
+    mutating func snoozeStandUpBreak(for duration: TimeInterval = StandUpTimer.snoozeDuration) {
+        standUp.snooze(for: duration)
+    }
+
+    mutating func pauseStandUpTimer() {
+        standUp.pause()
+    }
+
+    mutating func resetStandUpTimer() {
+        standUp.reset()
     }
 
     /// The good posture for every screen, as seen from the main one.

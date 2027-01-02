@@ -309,5 +309,120 @@ if case .finished(let b) = calibrate(upright) { check(b.features == upright && b
 check(calibrate(edited { $0.lipGap = 0.2 }) == .failed("Close your lips gently"), "rejects an open mouth")
 check(calibrate(edited { $0.yaw = 40 }) == .failed("Face the screen"), "rejects a turned head")
 
+print("Stand-up & stretch timer")
+do {
+    func reminders(in events: [EngineEvent]) -> [(minutes: Int, suggestion: String)] {
+        events.compactMap {
+            if case .standUpReminder(let minutes, let suggestion) = $0 { return (minutes, suggestion) }
+            return nil
+        }
+    }
+
+    // Continuous sitting: silent before 30 min, fires at 30 min and again at 60 min.
+    let s = Session()
+    s.hold(29 * 60 + 50)
+    check(reminders(in: s.events).isEmpty, "silent before 30 minutes of continuous sitting")
+    s.hold(20)
+    let first = reminders(in: s.events)
+    check(first.count == 1 && first[0].minutes == 30 && s.last.standUp?.isDue == true, "triggers at 30 minutes")
+    s.hold(30 * 60)
+    let second = reminders(in: s.events)
+    check(second.count == 2 && second[1].minutes == 60, "reminds again after another 30 minutes of continuous sitting")
+    check(second[0].suggestion != second[1].suggestion, "rotates stretch suggestions")
+
+    // Works before posture calibration.
+    let uncalibrated = Session(calibrated: false)
+    uncalibrated.hold(30 * 60 + 5)
+    check(reminders(in: uncalibrated.events).count == 1, "works before posture calibration")
+
+    // Brief absence pauses without resetting; >= 60 s absence resets and clears notification.
+    let away = Session()
+    away.hold(25 * 60)
+    for _ in 0..<(30 * 4) { away.step(.unusable("No face in view")) } // 30 s away
+    away.hold(5 * 60 + 5)
+    check(reminders(in: away.events).count == 1, "brief absence pauses timer without resetting")
+    for _ in 0..<(65 * 4) { away.step(.unusable("No face in view")) } // 65 s away
+    check(away.events.contains(.standUpCleared) && away.last.standUp?.sittingTime == 0 && away.last.standUp?.isDue == false, "leaving desk for a minute resets timer and clears reminder")
+
+    // Leaving before 30 min resets sitting time so a fresh 30 min is required.
+    let resetEarly = Session()
+    resetEarly.hold(20 * 60)
+    for _ in 0..<(65 * 4) { resetEarly.step(.unusable("No face in view")) }
+    resetEarly.hold(20 * 60)
+    check(reminders(in: resetEarly.events).isEmpty, "a minute away resets accumulated sitting time")
+    resetEarly.hold(10 * 60 + 5)
+    check(reminders(in: resetEarly.events).count == 1, "fires 30 minutes after returning from break")
+
+    // Sleep / long gap resets timer and clears active reminder.
+    let slept = Session()
+    slept.hold(30 * 60 + 5)
+    slept.now += 600
+    slept.hold(1)
+    check(slept.events.contains(.standUpCleared) && slept.last.standUp?.sittingTime ?? 999 < 5, "sleep or long gap resets timer and clears reminder")
+
+    // Quiet during calls pauses sitting time and suppresses reminders.
+    let onCall = Session()
+    onCall.hold(29 * 60)
+    onCall.hold(5 * 60, upright, quiet: "On a call")
+    check(reminders(in: onCall.events).isEmpty, "stays quiet and pauses during calls")
+    onCall.hold(70)
+    check(reminders(in: onCall.events).count == 1, "resumes after the call ends")
+
+    // Acknowledging a break resets the timer for a fresh interval.
+    let ack = Session()
+    ack.hold(30 * 60 + 5)
+    check(reminders(in: ack.events).count == 1, "fires before break acknowledgement")
+    ack.engine.acknowledgeStandUpBreak()
+    ack.hold(29 * 60)
+    check(reminders(in: ack.events).count == 1, "acknowledging break resets countdown")
+    ack.hold(70)
+    check(reminders(in: ack.events).count == 2 && reminders(in: ack.events)[1].minutes == 30, "fires again 30 minutes after acknowledged break")
+
+    // Snoozing delays the next reminder by 10 minutes while keeping total sitting time.
+    let snoozed = Session()
+    snoozed.hold(30 * 60 + 5)
+    snoozed.engine.snoozeStandUpBreak()
+    snoozed.hold(9 * 60)
+    check(reminders(in: snoozed.events).count == 1, "snooze stays quiet for 10 minutes")
+    snoozed.hold(70)
+    let afterSnooze = reminders(in: snoozed.events)
+    check(afterSnooze.count == 2 && afterSnooze[1].minutes == 40, "snooze reminds again after 10 minutes with total sitting time")
+
+    // Periodic camera check-ins (30 s and 120 s) track sitting time accurately without keeping camera on.
+    let periodic = Session()
+    let share = checkIns(periodic, 35 * 60, upright)
+    check(reminders(in: periodic.events).count == 1 && share < 0.05, "works with 30 s camera check-ins without extra camera time")
+
+    let slow = Session()
+    let slowEnd = slow.now + 35 * 60
+    while slow.now < slowEnd {
+        slow.hold(1.25, upright)
+        slow.now += 120
+    }
+    check(reminders(in: slow.events).count == 1, "works with 2-minute camera check-ins")
+
+    // Consecutive absent check-ins reset the timer.
+    let periodicAway = Session()
+    _ = checkIns(periodicAway, 20 * 60, upright)
+    for _ in 0..<5 { periodicAway.step(.unusable("No face in view")) }
+    periodicAway.now += 60
+    for _ in 0..<5 { periodicAway.step(.unusable("No face in view")) }
+    check(periodicAway.last.standUp?.sittingTime == 0, "consecutive absent check-ins reset timer")
+
+    // Custom interval and disabling.
+    let custom = Session()
+    custom.engine.config.standUp.interval = 20 * 60
+    custom.hold(20 * 60 + 5)
+    check(reminders(in: custom.events).count == 1 && reminders(in: custom.events)[0].minutes == 20, "respects custom interval")
+    custom.engine.config.standUp.isEnabled = false
+    custom.hold(1)
+    check(custom.events.contains(.standUpCleared) && custom.last.standUp == nil, "disabling clears active reminder and status")
+
+    let disabled = Session()
+    disabled.engine.config.standUp.isEnabled = false
+    disabled.hold(40 * 60)
+    check(reminders(in: disabled.events).isEmpty, "disabled timer never notifies")
+}
+
 print(failures == 0 ? "\nAll passed" : "\n\(failures) failed")
 exit(failures == 0 ? 0 : 1)

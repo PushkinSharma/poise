@@ -54,6 +54,7 @@ final class Monitor: ObservableObject {
     private var checkTimer: Timer?
     private var isLiveViewOpen = false
     private var awayReasons: Set<String> = []
+    private var awaySince: Date?
     private var observers: [NSObjectProtocol] = []
     private var postureSubscription: AnyCancellable?
 
@@ -116,6 +117,25 @@ final class Monitor: ObservableObject {
         history.markFalseAlarm(habit)
     }
 
+    func acknowledgeStandUpBreak() {
+        notifier.clearStandUp()
+        if var status = output.standUp {
+            status.sittingTime = 0
+            status.isDue = false
+            output.standUp = status
+        }
+        camera.queue.async { self.engine.acknowledgeStandUpBreak() }
+    }
+
+    func snoozeStandUpBreak(for duration: TimeInterval = StandUpTimer.snoozeDuration) {
+        notifier.clearStandUp()
+        if var status = output.standUp {
+            status.isDue = false
+            output.standUp = status
+        }
+        camera.queue.async { self.engine.snoozeStandUpBreak(for: duration) }
+    }
+
     func startCalibration(secondScreen: Bool = false) {
         isCalibratingSecondScreen = secondScreen && isCalibrated
         calibration = .running(0, hint: nil)
@@ -156,6 +176,8 @@ final class Monitor: ObservableObject {
         case .falseAlarm(let habit): reportFalseAlarm(habit)
         case .pause: pause(for: 30 * 60)
         case .recalibrate: onRecalibrateRequested?()
+        case .tookBreak: acknowledgeStandUpBreak()
+        case .snoozeBreak: snoozeStandUpBreak()
         }
     }
 
@@ -218,8 +240,19 @@ final class Monitor: ObservableObject {
         output = EngineOutput()
         overlay = FrameOverlay()
         if case .running = calibration { cancelCalibration() }
-        if newState != .starting { cancelCapture() }
-        camera.queue.async { self.camera.stop() }
+        if newState != .starting {
+            cancelCapture()
+            notifier.clearStandUp()
+            camera.queue.async {
+                self.engine.resetStandUpTimer()
+                self.camera.stop()
+            }
+        } else {
+            camera.queue.async {
+                self.engine.pauseStandUpTimer()
+                self.camera.stop()
+            }
+        }
     }
 
     // MARK: - Resting between checks
@@ -266,8 +299,23 @@ final class Monitor: ObservableObject {
             observers.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in action() })
         }
         func away(_ center: NotificationCenter, _ reason: String, from: Notification.Name, until: Notification.Name) {
-            observe(center, from) { [weak self] in self?.awayReasons.insert(reason); self?.reconcile() }
-            observe(center, until) { [weak self] in self?.awayReasons.remove(reason); self?.reconcile() }
+            observe(center, from) { [weak self] in
+                guard let self else { return }
+                if self.awayReasons.isEmpty { self.awaySince = Date() }
+                self.awayReasons.insert(reason)
+                self.reconcile()
+            }
+            observe(center, until) { [weak self] in
+                guard let self else { return }
+                self.awayReasons.remove(reason)
+                if self.awayReasons.isEmpty {
+                    if let since = self.awaySince, Date().timeIntervalSince(since) >= StandUpTimer.breakDuration {
+                        self.acknowledgeStandUpBreak()
+                    }
+                    self.awaySince = nil
+                }
+                self.reconcile()
+            }
         }
         let workspace = NSWorkspace.shared.notificationCenter
         away(workspace, "asleep", from: NSWorkspace.screensDidSleepNotification, until: NSWorkspace.screensDidWakeNotification)
@@ -287,7 +335,13 @@ final class Monitor: ObservableObject {
     private func pushConfig() {
         let cameraID = source?.cameraID
         let examples = postures.examples.filter { $0.cameraID == cameraID }
-        let config = EngineConfig(habits: preferences.habits, baselines: baselines, examples: examples)
+        let config = EngineConfig(
+            habits: preferences.habits, baselines: baselines, examples: examples, standUp: preferences.standUp
+        )
+        if !preferences.standUp.isEnabled {
+            notifier.clearStandUp()
+            output.standUp = nil
+        }
         // A growing pile of unanswered photos helps nobody.
         let collects = preferences.collectsPostures && postures.unanswered.count < PostureStore.maximumUnanswered
         let quietDuringCalls = preferences.quietDuringCalls
@@ -436,6 +490,10 @@ final class Monitor: ObservableObject {
                 history.end(habit)
             case .screenMoved:
                 notifier.screenMoved()
+            case .standUpReminder(let minutes, let suggestion):
+                notifier.standUpReminder(minutes: minutes, suggestion: suggestion, sound: preferences.playsSound)
+            case .standUpCleared:
+                notifier.clearStandUp()
             }
         }
     }

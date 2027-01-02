@@ -7,13 +7,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         case falseAlarm(Habit)
         case pause
         case recalibrate
+        case tookBreak
+        case snoozeBreak
     }
 
     private enum Action {
         static let falseAlarm = "falseAlarm", pause = "pause", recalibrate = "recalibrate"
+        static let tookBreak = "tookBreak", snoozeBreak = "snoozeBreak"
     }
 
     private static let recalibrateID = "recalibrate"
+    private static let standUpID = "standUp"
 
     /// Called on the main queue.
     var onResponse: ((Response) -> Void)?
@@ -24,10 +28,13 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let falseAlarm = UNNotificationAction(identifier: Action.falseAlarm, title: "False Alarm")
         let pause = UNNotificationAction(identifier: Action.pause, title: "Pause 30 Minutes")
         let recalibrate = UNNotificationAction(identifier: Action.recalibrate, title: "Recalibrate", options: .foreground)
+        let tookBreak = UNNotificationAction(identifier: Action.tookBreak, title: "Took a Break")
+        let snoozeBreak = UNNotificationAction(identifier: Action.snoozeBreak, title: "Snooze 10 Minutes")
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "habit", actions: [falseAlarm, pause], intentIdentifiers: []),
             UNNotificationCategory(identifier: "stuck", actions: [recalibrate, falseAlarm, pause], intentIdentifiers: []),
-            UNNotificationCategory(identifier: "screen", actions: [recalibrate], intentIdentifiers: [])
+            UNNotificationCategory(identifier: "screen", actions: [recalibrate], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "standUp", actions: [tookBreak, snoozeBreak], intentIdentifiers: [])
         ])
         center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
             DispatchQueue.main.async { completion(granted) }
@@ -49,12 +56,24 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         )
     }
 
+    func standUpReminder(minutes: Int, suggestion: String, sound: Bool) {
+        let unit = minutes == 1 ? "minute" : "minutes"
+        post(
+            Self.standUpID, "Time to stand up and stretch",
+            "You've been at your desk for \(minutes) \(unit). \(suggestion)", "standUp", sound: sound
+        )
+    }
+
     func clear(_ habit: Habit) {
         center.removeDeliveredNotifications(withIdentifiers: [habit.rawValue])
     }
 
     func clearRecalibrationHint() {
         center.removeDeliveredNotifications(withIdentifiers: [Self.recalibrateID])
+    }
+
+    func clearStandUp() {
+        center.removeDeliveredNotifications(withIdentifiers: [Self.standUpID])
     }
 
     private func post(_ id: String, _ title: String, _ body: String, _ category: String, sound: Bool) {
@@ -83,6 +102,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case Action.falseAlarm: if let habit { self?.onResponse?(.falseAlarm(habit)) }
             case Action.pause: self?.onResponse?(.pause)
             case Action.recalibrate: self?.onResponse?(.recalibrate)
+            case Action.tookBreak: self?.onResponse?(.tookBreak)
+            case Action.snoozeBreak: self?.onResponse?(.snoozeBreak)
             default: break
             }
             completionHandler()

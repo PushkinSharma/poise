@@ -2,6 +2,7 @@ import Foundation
 
 struct Preferences: Codable, Equatable {
     var habits: [Habit: HabitSettings] = EngineConfig().habits
+    var standUp = StandUpSettings()
     var isMonitoring = true
     var quietDuringCalls = true
     var playsSound = true
@@ -24,6 +25,7 @@ struct Preferences: Codable, Equatable {
             if let saved = try? values.decode(T.self, forKey: key) { value = saved }
         }
         read(.habits, &habits)
+        read(.standUp, &standUp)
         read(.isMonitoring, &isMonitoring)
         read(.quietDuringCalls, &quietDuringCalls)
         read(.playsSound, &playsSound)

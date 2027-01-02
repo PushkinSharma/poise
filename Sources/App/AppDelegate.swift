@@ -73,6 +73,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if !monitor.notificationsAllowed {
             add("Notifications Are Off. Open Settings…", #selector(openNotificationSettings), to: menu)
         }
+        if monitor.state == .running, monitor.preferences.standUp.isEnabled, let standUp = monitor.output.standUp {
+            if standUp.isDue {
+                let mins = max(1, Int((standUp.sittingTime / 60).rounded()))
+                menu.addItem(.separator())
+                menu.addItem(NSMenuItem(title: "Break due (\(mins) min at desk)", action: nil, keyEquivalent: ""))
+                add("Mark Break Taken", #selector(acknowledgeBreak), to: menu)
+                add("Snooze Break for 10 Minutes", #selector(snoozeBreak), to: menu)
+            } else if standUp.sittingTime >= 60 {
+                let sat = Int(standUp.sittingTime / 60)
+                let target = max(1, Int((standUp.interval / 60).rounded()))
+                menu.addItem(.separator())
+                menu.addItem(NSMenuItem(title: "At desk: \(sat) of \(target) min", action: nil, keyEquivalent: ""))
+                add("Reset Break Timer", #selector(acknowledgeBreak), to: menu)
+            }
+        }
         menu.addItem(.separator())
 
         switch monitor.state {
@@ -109,6 +124,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     @objc private func stopMonitoring() { monitor.setMonitoring(false) }
     @objc private func resume() { monitor.resume() }
     @objc private func pause(_ sender: NSMenuItem) { monitor.pause(for: TimeInterval(sender.tag * 60)) }
+    @objc private func acknowledgeBreak() { monitor.acknowledgeStandUpBreak() }
+    @objc private func snoozeBreak() { monitor.snoozeStandUpBreak() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     @objc private func recalibrate() {

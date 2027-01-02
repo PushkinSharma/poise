@@ -24,6 +24,12 @@ struct LiveView: View {
                         status: monitor.output.statuses[habit]
                     )
                 }
+                if monitor.preferences.standUp.isEnabled {
+                    StandUpRow(
+                        status: monitor.output.standUp,
+                        interval: monitor.preferences.standUp.interval
+                    ) { monitor.acknowledgeStandUpBreak() }
+                }
                 Divider()
                 FlagList(history: monitor.history) { monitor.reportFalseAlarm($0) }
             }
@@ -137,6 +143,46 @@ private struct HabitRow: View {
 private extension HabitStatus {
     func countdown(of delay: TimeInterval) -> String {
         progress >= 1 ? "Flagged" : "\(Int(progress * delay)) of \(Int(delay)) s"
+    }
+}
+
+private struct StandUpRow: View {
+    let status: StandUpStatus?
+    let interval: TimeInterval
+    let onReset: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Stand-up break")
+                Spacer()
+                Text(note).font(.callout).foregroundStyle(isDue ? .orange : .secondary).lineLimit(1)
+                if showReset {
+                    Button(isDue ? "Done" : "Reset", action: onReset).controlSize(.small)
+                }
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.quaternary).frame(height: 6)
+                    Capsule().fill(isDue ? Color.orange : Color.accentColor)
+                        .frame(width: proxy.size.width * progress, height: 6)
+                }
+            }
+            .frame(height: 6)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var isDue: Bool { status?.isDue ?? false }
+    private var progress: Double { status?.progress ?? 0 }
+    private var showReset: Bool { (status?.isDue ?? false) || (status?.sittingTime ?? 0) >= 60 }
+
+    private var note: String {
+        guard let status else { return "–" }
+        let sat = Int(status.sittingTime / 60)
+        let target = max(1, Int((interval / 60).rounded()))
+        if status.isDue { return "Due (\(sat) min)" }
+        return "\(sat) of \(target) min"
     }
 }
 

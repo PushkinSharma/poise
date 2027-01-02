@@ -11,6 +11,21 @@ struct SettingsView: View {
             Section("Habits") {
                 ForEach(Habit.allCases) { HabitSettingsRow(habit: $0, settings: binding(for: $0)) }
             }
+            Section("Stand-up & stretch") {
+                Toggle(isOn: $monitor.preferences.standUp.isEnabled) {
+                    Text("Remind me to stand up and stretch")
+                    Text("Tracks continuous time at your desk and resets after a minute away.")
+                }
+                if monitor.preferences.standUp.isEnabled {
+                    Picker("Remind after", selection: $monitor.preferences.standUp.interval) {
+                        Text("15 minutes").tag(15.0 * 60)
+                        Text("20 minutes").tag(20.0 * 60)
+                        Text("30 minutes").tag(30.0 * 60)
+                        Text("45 minutes").tag(45.0 * 60)
+                        Text("60 minutes").tag(60.0 * 60)
+                    }
+                }
+            }
             Section("Alerts") {
                 Toggle("Play a sound", isOn: $monitor.preferences.playsSound)
                 Toggle(isOn: $monitor.preferences.quietDuringCalls) {
